@@ -986,6 +986,284 @@ var HEROES = [
     blurb: 'Unseen until the shot lands.' }
 ];
 function heroById(id) { for (var i = 0; i < HEROES.length; i++) if (HEROES[i].id === id) return HEROES[i]; return HEROES[0]; }
+/* ============ CHARACTER RIGS: low-poly humanoids, per-hero silhouettes ============ */
+'use strict';
+
+/* ---- extra matrix helpers ---- */
+function m4T(o, x, y, z) { m4id(o); o[12] = x; o[13] = y; o[14] = z; return o; }
+function m4RX(o, a) { var c = Math.cos(a), s = Math.sin(a); m4id(o); o[5] = c; o[6] = s; o[9] = -s; o[10] = c; return o; }
+function m4RY(o, a) { var c = Math.cos(a), s = Math.sin(a); m4id(o); o[0] = c; o[2] = -s; o[8] = s; o[10] = c; return o; }
+function m4RZ(o, a) { var c = Math.cos(a), s = Math.sin(a); m4id(o); o[0] = c; o[1] = s; o[4] = -s; o[5] = c; return o; }
+function m4S(o, x, y, z) { m4id(o); o[0] = x; o[5] = y; o[10] = z; return o; }
+function shade(c, k) { return [c[0] * k, c[1] * k, c[2] * k]; }
+function mixc(a, b, t) { return [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)]; }
+
+var MPOOL = []; for (var _i = 0; _i < 96; _i++) MPOOL.push(m4());
+var _mp = 0;
+function pm() { var m = MPOOL[_mp & 95]; _mp++; return m; }
+function mmul(out, a, b) { return m4mul(out, a, b); }
+
+var TEAM_COL = { atk: [1.0, 0.42, 0.24], def: [0.30, 0.72, 1.0] };
+
+/* ---- build one hero's rig ---- */
+var RIGCACHE = {};
+function getRig(id, team) {
+  var key = id + ':' + team;
+  if (RIGCACHE[key]) return RIGCACHE[key];
+  RIGCACHE[key] = buildRig(id, team);
+  return RIGCACHE[key];
+}
+
+function buildRig(id, team) {
+  var h = heroById(id);
+  var tc = TEAM_COL[team] || TEAM_COL.atk;
+  var acc = h.col;
+  var suit = shade(acc, 0.42);
+  var suit2 = shade(acc, 0.28);
+  var dark = [0.11, 0.12, 0.15];
+  var armor = [0.30, 0.33, 0.39];
+  var armor2 = [0.20, 0.22, 0.27];
+  var skin = [0.66, 0.52, 0.40];
+  var glow = mixc(acc, [1, 1, 1], 0.35);
+
+  var R = { id: id, parts: {} };
+
+  /* ---------- head ---------- */
+  var hd = new MB();
+  var helmCol = armor, visorCol = glow;
+  if (id === 'ahmed') { helmCol = [0.85, 0.68, 0.22]; visorCol = [1, 0.88, 0.45]; }
+  if (id === 'abdelhamid') { helmCol = dark; visorCol = [0.55, 0.85, 0.95]; }
+  if (id === 'tito') { helmCol = shade(acc, 0.55); visorCol = [0.9, 0.6, 1]; }
+  if (id === 'mahmoud') { helmCol = armor; visorCol = [0.4, 0.75, 1]; }
+  hd.box(0, 0.11, 0, 0.21, 0.22, 0.21, skin, 0);
+  hd.box(0, 0.235, 0.005, 0.245, 0.10, 0.245, helmCol, 0);           /* helmet */
+  hd.box(0, 0.125, -0.105, 0.185, 0.055, 0.03, visorCol, 0);         /* visor */
+  hd.box(0, 0.02, -0.09, 0.13, 0.07, 0.06, shade(skin, 0.75), 0);    /* jaw */
+  if (id === 'ahmed') {
+    for (var ci = 0; ci < 5; ci++) {
+      var ang = -0.6 + ci * 0.3;
+      hd.box(Math.sin(ang) * 0.11, 0.30, Math.cos(ang) * 0.0 - 0.06, 0.035, 0.10, 0.035, [1.0, 0.85, 0.35], 0);
+    }
+    hd.box(0, 0.305, -0.07, 0.26, 0.035, 0.05, [1.0, 0.88, 0.42], 0);
+  }
+  if (id === 'abdelhamid' || id === 'tito') {
+    hd.box(0, 0.16, 0.06, 0.31, 0.26, 0.20, id === 'tito' ? shade(acc, 0.5) : dark, 0); /* hood */
+    hd.box(0, 0.13, -0.09, 0.24, 0.20, 0.09, shade(acc, 0.35), 0);
+  }
+  if (id === 'omar') {
+    hd.box(0.10, 0.34, 0, 0.02, 0.20, 0.02, armor2, 0);              /* antenna */
+    hd.box(0.10, 0.44, 0, 0.045, 0.045, 0.045, glow, 0);
+    hd.box(0, 0.135, -0.115, 0.20, 0.075, 0.035, [0.35, 1, 0.6], 0); /* recon visor */
+  }
+  if (id === 'loay') {
+    hd.box(0, 0.10, -0.10, 0.22, 0.09, 0.05, [0.9, 0.35, 0.15], 0);  /* bandana */
+  }
+  if (id === 'mahmoud') {
+    hd.box(0, 0.12, -0.12, 0.21, 0.15, 0.04, armor2, 0);             /* faceplate */
+  }
+  R.parts.head = hd.build();
+
+  /* ---------- torso ---------- */
+  var tw = id === 'loay' || id === 'mahmoud' ? 0.50 : (id === 'foqaa' || id === 'omar' ? 0.38 : 0.44);
+  var td = id === 'loay' || id === 'mahmoud' ? 0.29 : 0.24;
+  var tb = new MB();
+  tb.box(0, 0.02, 0, tw * 0.92, 0.12, td * 0.9, armor2, 0);           /* belt */
+  tb.box(0, 0.22, 0, tw, 0.34, td, suit, 0);                          /* chest */
+  tb.box(0, 0.24, -td * 0.52, tw * 0.72, 0.24, 0.05, armor, 0);       /* plate */
+  tb.box(0, 0.33, -td * 0.56, 0.10, 0.07, 0.03, tc, 0);               /* team stripe */
+  tb.box(-tw * 0.5, 0.38, 0, 0.13, 0.13, td * 0.9, armor, 0);         /* pauldrons */
+  tb.box(tw * 0.5, 0.38, 0, 0.13, 0.13, td * 0.9, armor, 0);
+  if (id === 'mahmoud' || id === 'loay') {
+    tb.box(-tw * 0.5 - 0.03, 0.40, 0, 0.18, 0.18, td * 1.05, armor2, 0);
+    tb.box(tw * 0.5 + 0.03, 0.40, 0, 0.18, 0.18, td * 1.05, armor2, 0);
+  }
+  if (id === 'ahmed') {
+    tb.box(0, 0.24, -td * 0.58, 0.16, 0.16, 0.03, [1, 0.85, 0.35], 0); /* gold crest */
+    tb.box(0, 0.20, td * 0.55, tw * 0.85, 0.44, 0.05, [0.55, 0.10, 0.14], 0); /* cape */
+  }
+  if (id === 'abdelhamid') {
+    tb.box(0, 0.18, td * 0.56, tw * 0.9, 0.50, 0.04, shade(acc, 0.30), 0);
+  }
+  if (id === 'omar' || id === 'foqaa') {
+    tb.box(0, 0.26, td * 0.58, tw * 0.6, 0.26, 0.10, armor2, 0);      /* backpack */
+  }
+  if (id === 'tito') {
+    tb.box(tw * 0.5, 0.30, td * 0.5, 0.10, 0.10, 0.10, [0.85, 0.45, 1], 0);
+    tb.box(-tw * 0.5, 0.12, -td * 0.5, 0.07, 0.16, 0.05, [0.75, 0.35, 1], 0);
+  }
+  R.parts.torso = tb.build();
+
+  /* ---------- limbs ---------- */
+  var aw = id === 'mahmoud' ? 0.14 : (id === 'foqaa' ? 0.10 : 0.12);
+  var ua = new MB();
+  ua.box(0, -0.14, 0, aw, 0.28, aw * 1.1, suit, 0);
+  ua.box(0, -0.01, 0, aw * 1.25, 0.09, aw * 1.3, armor, 0);
+  R.parts.upperArm = ua.build();
+
+  var fa = new MB();
+  fa.box(0, -0.13, 0, aw * 0.88, 0.26, aw, suit2, 0);
+  fa.box(0, -0.27, 0, aw * 0.95, 0.10, aw * 0.95, id === 'mahmoud' ? armor : skin, 0);
+  R.parts.forearm = fa.build();
+
+  var th = new MB();
+  th.box(0, -0.21, 0, aw * 1.2, 0.42, aw * 1.35, suit, 0);
+  R.parts.thigh = th.build();
+
+  var sh = new MB();
+  sh.box(0, -0.20, 0, aw * 1.05, 0.40, aw * 1.15, suit2, 0);
+  sh.box(0, -0.40, -0.03, aw * 1.2, 0.11, aw * 1.9, armor2, 0);
+  R.parts.shin = sh.build();
+
+  R.col = { suit: suit, acc: acc, tc: tc, glow: glow };
+  return R;
+}
+
+/* ---- draw one character ---- */
+function drawCharacter(a) {
+  var rig = getRig(a.hero.id, a.team);
+  _mp = 0;
+  var t = G.time;
+  var moveAmt = a.moving ? 1 : 0;
+  var ph = a.walkPhase;
+  var swing = Math.sin(ph) * (moveAmt ? 0.70 : 0.05);
+  var swing2 = Math.cos(ph) * (moveAmt ? 0.35 : 0.02);
+  var bob = moveAmt ? Math.abs(Math.sin(ph * 2)) * 0.035 : Math.sin(t * 1.6 + a.id) * 0.008;
+  var fire = a.fireT > 0 ? a.fireT / 0.14 : 0;
+  var hit = a.hitT > 0 ? a.hitT / 0.28 : 0;
+  var dead = a.alive ? 0 : Math.min(1, a.deathT || 0);
+
+  var root = pm();
+  m4T(root, a.pos.x, a.pos.y + bob, a.pos.z);
+  var ry = pm(); m4RY(ry, a.yaw); mmul(root, root, ry);
+  if (dead > 0) {
+    var rx = pm(); m4RX(rx, -dead * Math.PI * 0.5);
+    mmul(root, root, rx);
+    var dz = pm(); m4T(dz, 0, 0.02, dead * 0.12); mmul(root, root, dz);
+  }
+  if (hit > 0) {
+    var hz = pm(); m4RZ(hz, hit * 0.18); mmul(root, root, hz);
+  }
+
+  /* hips */
+  var hips = pm(); m4T(hips, 0, 0.88 - (dead * 0.05), 0); mmul(hips, root, hips);
+
+  /* torso: lean + aim pitch + fire kick */
+  var tq = pm();
+  m4RX(tq, clamp(a.pitch * 0.45, -0.5, 0.5) - fire * 0.10 + (moveAmt ? 0.04 : 0));
+  mmul(tq, hips, tq);
+  var twist = pm(); m4RY(twist, Math.sin(ph) * 0.06 * moveAmt); mmul(tq, tq, twist);
+  var torsoM = tq;
+
+  /* head */
+  var hm = pm();
+  m4T(hm, 0, 0.44, 0);
+  mmul(hm, torsoM, hm);
+  var hx = pm(); m4RX(hx, clamp(a.pitch * 0.35, -0.4, 0.4) - hit * 0.25);
+  mmul(hm, hm, hx);
+  GL.draw(rig.parts.head, hm, { tint: [1, 1, 1] });
+
+  /* torso */
+  GL.draw(rig.parts.torso, torsoM, { tint: [1, 1, 1] });
+
+  /* arms: rifle carry pose, right hand on grip, left supporting */
+  var poseR = 1.18 + fire * 0.30 - (moveAmt ? swing2 * 0.10 : 0);
+  var poseL = 1.38 + fire * 0.22 + (moveAmt ? swing2 * 0.10 : 0);
+  var sR = pm(); m4T(sR, 0.235, 0.36, 0); mmul(sR, torsoM, sR);
+  var sRr = pm(); m4RX(sRr, poseR); mmul(sR, sR, sRr);
+  var sRy = pm(); m4RY(sRy, -0.18); mmul(sR, sR, sRy);
+  var eR = pm(); m4T(eR, 0, -0.27, 0); mmul(eR, sR, eR);
+  var eRr = pm(); m4RX(eRr, 0.45); mmul(eR, eR, eRr);
+  GL.draw(rig.parts.upperArm, sR, {});
+  GL.draw(rig.parts.forearm, eR, {});
+
+  var sL = pm(); m4T(sL, -0.235, 0.36, 0); mmul(sL, torsoM, sL);
+  var sLr = pm(); m4RX(sLr, poseL); mmul(sL, sL, sLr);
+  var sLy = pm(); m4RY(sLy, 0.32); mmul(sL, sL, sLy);
+  var eL = pm(); m4T(eL, 0, -0.27, 0); mmul(eL, sL, eL);
+  var eLr = pm(); m4RX(eLr, 0.35); mmul(eL, eL, eLr);
+  GL.draw(rig.parts.upperArm, sL, {});
+  GL.draw(rig.parts.forearm, eL, {});
+
+  /* legs */
+  var legL = pm(); m4T(legL, -0.11, -0.02, 0); mmul(legL, hips, legL);
+  var legLr = pm(); m4RX(legLr, swing * 0.7); mmul(legL, legL, legLr);
+  var kneeL = pm(); m4T(kneeL, 0, -0.42, 0); mmul(kneeL, legL, kneeL);
+  var kneeLr = pm(); m4RX(kneeLr, Math.max(0, -swing) * 0.8 + 0.05); mmul(kneeL, kneeL, kneeLr);
+  GL.draw(rig.parts.thigh, legL, {});
+  GL.draw(rig.parts.shin, kneeL, {});
+
+  var legR = pm(); m4T(legR, 0.11, -0.02, 0); mmul(legR, hips, legR);
+  var legRr = pm(); m4RX(legRr, -swing * 0.7); mmul(legR, legR, legRr);
+  var kneeR = pm(); m4T(kneeR, 0, -0.42, 0); mmul(kneeR, legR, kneeR);
+  var kneeRr = pm(); m4RX(kneeRr, Math.max(0, swing) * 0.8 + 0.05); mmul(kneeR, kneeR, kneeRr);
+  GL.draw(rig.parts.thigh, legR, {});
+  GL.draw(rig.parts.shin, kneeR, {});
+
+  /* weapon in hands */
+  if (a.alive) {
+    var wm = pm();
+    m4T(wm, 0.10, 0.30 - fire * 0.05, -0.30 + fire * 0.06);
+    mmul(wm, torsoM, wm);
+    var wr = pm(); m4RX(wr, 0.04 - fire * 0.18); mmul(wm, wm, wr);
+    var gun = GUNS[a.curWeapon] || GUNS.pistol;
+    GL.draw(gun, wm, { tint: [1.25, 1.25, 1.3] });
+  }
+  /* hero aura tint on the suit so each legend reads in the field */
+  var ring = pm();
+  m4T(ring, a.pos.x, a.pos.y + 0.02, a.pos.z);
+  GL.draw(MESH.cube, m4trs(m4(), a.pos.x, a.pos.y + 0.03, a.pos.z, 0, 0.62, 0.02, 0.62),
+    { tint: shade(rig.col.tc, 0.55), alpha: 0.20, blend: true, unlit: true });
+}
+
+/* ---- first person viewmodel: arms + weapon ---- */
+var VM = null;
+function buildViewmodel() {
+  var skin = [0.72, 0.58, 0.45];
+  var sleeve = [0.33, 0.37, 0.45];
+  var glove = [0.13, 0.14, 0.18];
+  var arm = new MB();
+  arm.box(0, 0, 0.13, 0.095, 0.095, 0.26, sleeve, 0);   /* forearm toward camera */
+  arm.box(0, 0, 0.27, 0.105, 0.105, 0.05, [0.16,0.17,0.21], 0); /* elbow cuff */
+  arm.box(0, 0, -0.06, 0.095, 0.095, 0.13, glove, 0);   /* wrist */
+  var hand = new MB();
+  hand.box(0, 0, 0, 0.075, 0.07, 0.11, glove, 0);
+  hand.box(0, 0.045, 0.02, 0.07, 0.035, 0.09, skin, 0); /* knuckles */
+  VM = { arm: arm.build(), hand: hand.build() };
+}
+
+function drawViewmodel(p, dt, kick, bobX, bobY) {
+  if (!VM) buildViewmodel();
+  var w = WEAPONS[p.curWeapon];
+  var ads = p.ads ? 1 : 0;
+  var reloadT = p.reloading > 0 ? (1 - p.reloading / Math.max(0.01, w.reload)) : 0;
+  var reloadDip = p.reloading > 0 ? Math.sin(clamp(reloadT, 0, 1) * Math.PI) : 0;
+  var gx = lerp(0.30, 0.0, ads) + bobX * (1 - ads * 0.7);
+  var gy = lerp(-0.27, -0.10, ads) + bobY * (1 - ads * 0.7) - kick * 0.35 - reloadDip * 0.18;
+  var gz = lerp(-0.82, -0.66, ads) + kick;
+  var gry = lerp(-0.05, 0, ads) + reloadDip * 0.5;
+  var grx = -kick * 0.6 - reloadDip * 0.55;
+
+  var gm = m4trs(m4(), gx, gy, gz, gry, 0.58, 0.58, 0.58);
+  var rx = pm(); m4RX(rx, grx); mmul(gm, gm, rx);
+  GL.draw(GUNS[p.curWeapon] || GUNS.pistol, gm, { viewMvp: true, tint: [1.5, 1.5, 1.6], emis: [0.02, 0.02, 0.03] });
+
+  /* right hand on the grip */
+  var rh = pm(); m4T(rh, 0.005, -0.045, 0.04); mmul(rh, gm, rh);
+  GL.draw(VM.hand, rh, { viewMvp: true, tint: [1.15, 1.15, 1.2] });
+  var ra = pm(); m4T(ra, 0.015, -0.02, 0.05); mmul(ra, gm, ra);
+  var rar = pm(); m4RX(rar, 0.34); mmul(ra, ra, rar);
+  var rary = pm(); m4RY(rary, -1.02); mmul(ra, ra, rary);
+  GL.draw(VM.arm, ra, { viewMvp: true, tint: [1.0, 1.0, 1.05] });
+
+  /* left hand on the foregrip */
+  var lh = pm(); m4T(lh, -0.015, -0.035, -0.19 - reloadDip * 0.10); mmul(lh, gm, lh);
+  var lhr = pm(); m4RY(lhr, 0.45); mmul(lh, lh, lhr);
+  GL.draw(VM.hand, lh, { viewMvp: true, tint: [1.25, 1.25, 1.3] });
+  var la = pm(); m4T(la, -0.02, -0.02, -0.16); mmul(la, gm, la);
+  var lar = pm(); m4RX(lar, 0.26); mmul(la, la, lar);
+  var lary = pm(); m4RY(lary, 1.05); mmul(la, la, lary);
+  GL.draw(VM.arm, la, { viewMvp: true, tint: [0.95, 0.95, 1.0] });
+}
 /* ============ GAME CORE: actors, combat, abilities, bots, rounds ============ */
 'use strict';
 var G = {
@@ -1011,7 +1289,7 @@ function makeActor(team, hero, isPlayer, idx) {
     credits: 800, tacCd: 0, ultCharge: 0, ultActive: 0, kills: 0, deaths: 0, dmgDone: 0,
     eff: newEff(), path: null, pathGoal: { x: 0, z: 0 }, pathT: 0, hasSpike: false,
     bot: { think: 0, visible: {}, target: null, reaction: 0, strafe: 1, strafeT: 0, goal: { x: 0, z: 0 }, hold: { x: 0, z: 0 }, useT: 0, jumpT: 0, skillT: rnd(2, 6), aimErr: rnd(1.5, 3.3) },
-    bob: 0, lastHitBy: null, walkPhase: 0
+    bob: 0, lastHitBy: null, walkPhase: 0, fireT: 0, hitT: 0, deathT: 0
   };
   a.ammo.pistol = { mag: WEAPONS.pistol.mag, res: WEAPONS.pistol.res };
   a.ammo.melee = { mag: 1, res: 0 };
@@ -1025,7 +1303,7 @@ function respawn(a, i) {
   a.yaw = a.team === 'atk' ? 0 : Math.PI; a.pitch = 0; a.vy = 0;
   a.hp = 100; a.alive = true; a.crouch = false; a.ads = false;
   a.reloading = 0; a.nextFire = 0; a.bloom = 0; a.eff = newEff();
-  a.ultActive = 0; a.hasSpike = false;
+  a.ultActive = 0; a.hasSpike = false; a.deathT = 0; a.fireT = 0; a.hitT = 0;
   a.path = null; a.pathT = 0;
   a.bot.useT = 0; a.bot.target = null; a.bot.visible = {}; a.bot.think = rnd(0, 0.15);
   a.armor = Math.max(a.armor, 0);
@@ -1138,6 +1416,7 @@ function fire(a) {
   }
 
   am.mag--;
+  a.fireT = 0.14;
   if (a.isPlayer) { Snd.shot(w.sound); G.shake = Math.min(0.5, G.shake + w.kick * 3); }
   var pellets = w.pellets || 1;
   var spread = w.spread + a.bloom + (a.moving ? 0.028 : 0) + (a.crouch ? 0 : 0.004) + (a.ads ? -w.spread * 0.45 : 0);
@@ -1198,6 +1477,7 @@ function damage(target, amt, src, head, wkind) {
   var hp = amt - absorbed;
   target.hp -= hp;
   target.lastHitBy = src;
+  target.hitT = 0.28;
   if (src) src.dmgDone += amt;
   if (target.isPlayer) {
     G.dmgFlash = 1; Snd.hurt();
@@ -1621,6 +1901,9 @@ function updateBot(a, dt) {
 /* ---------------- per-frame actor update ---------------- */
 function updateActorTimers(a, dt) {
   if (a.nextFire > 0) a.nextFire -= dt;
+  if (a.fireT > 0) a.fireT -= dt;
+  if (a.hitT > 0) a.hitT -= dt;
+  if (!a.alive) a.deathT = Math.min(1, a.deathT + dt * 2.6); else a.deathT = 0;
   if (a.reloading > 0) { a.reloading -= dt; if (a.reloading <= 0) { a.reloading = 0; finishReload(a); } }
   if (a.tacCd > 0) a.tacCd = Math.max(0, a.tacCd - dt);
   a.bloom = Math.max(0, a.bloom - dt * 0.22);
@@ -1885,23 +2168,13 @@ function render(dt) {
   /* actors */
   for (var i = 0; i < G.actors.length; i++) {
     var a = G.actors[i];
-    if (!a.alive || a === p) continue;
-    if (a.eff.invis > 0) continue;
-    var reveal = (a.team !== p.team) && (G.revealAll > 0 || (p.eff.reveal > 0 && dist2(a.pos.x, a.pos.z, p.pos.x, p.pos.z) < (p.revealRange || 16)));
-    var h = a.crouch ? 0.68 : 1.0;
-    var bob = a.moving ? Math.sin(a.walkPhase) * 0.035 : 0;
-    var lean = a.moving ? Math.sin(a.walkPhase * 0.5) * 0.03 : 0;
-    var mm2 = m4trs(m4(), a.pos.x, a.pos.y + bob, a.pos.z, a.yaw, 1, h, 1);
-    var tint = a.hero.col;
-    var dim = a.team === p.team ? 0.85 : 1.0;
-    GL.draw(MESH.human, mm2, { tint: [tint[0] * dim, tint[1] * dim, tint[2] * dim] });
-    /* team ring */
-    var rc = a.team === 'atk' ? [1, 0.42, 0.3] : [0.35, 0.72, 1];
-    GL.draw(MESH.cube, m4trs(m4(), a.pos.x, a.pos.y + 0.03, a.pos.z, 0, 0.85, 0.02, 0.85),
-      { tint: rc, alpha: 0.4, blend: true, unlit: true });
+    if (a === p) continue;
+    if (a.eff.invis > 0 && a.alive) continue;
+    drawCharacter(a);
+    var reveal = a.alive && (a.team !== p.team) && (G.revealAll > 0 || (p.eff.reveal > 0 && dist2(a.pos.x, a.pos.z, p.pos.x, p.pos.z) < (p.revealRange || 16)));
     if (reveal) {
       GL.draw(MESH.cube, m4trs(m4(), a.pos.x, a.pos.y + 0.95, a.pos.z, 0, 1.0, 1.95, 1.0),
-        { tint: [1, 0.25, 0.25], alpha: 0.16, blend: true, unlit: true });
+        { tint: [1, 0.25, 0.25], alpha: 0.14, blend: true, unlit: true });
     }
   }
 
@@ -1953,12 +2226,9 @@ function render(dt) {
     var kick = Math.min(0.12, (p.nextFire > 0 ? p.nextFire : 0) * 0.5);
     var swayX = Math.sin(camBob * 0.5) * 0.006 + bobX * 0.3;
     var swayY = Math.sin(camBob) * 0.006 + bobY * 0.4;
-    var gx = 0.285 + swayX, gy = -0.285 + swayY - kick * 0.3, gz = -0.52 + kick;
-    if (p.ads) { gx = 0.0 + swayX * 0.3; gy = -0.075 + swayY * 0.2; gz = -0.44; }
-    var gm = m4trs(m4(), gx, gy, gz, p.ads ? 0 : -0.05, 0.62, 0.62, 0.62);
-    GL.draw(GUNS[p.curWeapon] || GUNS.pistol, gm, { viewMvp: true, tint: [1.5, 1.5, 1.6], emis: [0.03, 0.03, 0.04] });
+    drawViewmodel(p, dt, kick, swayX, swayY);
     if (p.nextFire > (60 / WEAPONS[p.curWeapon].rpm) - 0.045 && p.curWeapon !== 'melee') {
-      GL.draw(MESH.cube, m4trs(m4(), gx + 0.0, gy + 0.02, gz - 0.30, 0, 0.09, 0.09, 0.12),
+      GL.draw(MESH.cube, m4trs(m4(), 0.22 - p.ads * 0.22, -0.20 + p.ads * 0.13, -0.95, 0, 0.10, 0.10, 0.14),
         { viewMvp: true, tint: [1, 0.85, 0.45], alpha: 0.9, blend: true, unlit: true });
     }
   }
